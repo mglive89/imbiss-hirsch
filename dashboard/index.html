@@ -128,6 +128,9 @@
 .mini::before{font-size:11px;color:var(--faint);font-family:var(--label);letter-spacing:.1em;text-transform:uppercase}
 .dialog .grid{display:grid;gap:12px}
 .lgrid{display:grid;grid-template-columns:44px 1fr;gap:8px 10px;align-items:center}
+.chips{display:flex;flex-wrap:wrap;gap:6px 8px}
+.chips label{display:flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:6px;padding:4px 8px;font-size:14px;cursor:pointer}
+.chips label b{font-family:var(--label)}
 .lgrid .lc{font-family:var(--label);font-weight:700;color:var(--muted);letter-spacing:.08em}
 .dialog .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
 .dialog .actions .sp{flex:1}
@@ -221,6 +224,7 @@
 <script src="../shared/config.js"></script>
 <script src="../shared/ih.js"></script>
 <script src="../shared/staff.js"></script>
+<script src="../shared/allergens.js"></script>
 <script>
 const { $, esc, eur, hhmm, where, CH, SRC, ST, PAY, PM, store } = IH;
 const LANGS = ["de","en","it","tr","fr"];
@@ -520,6 +524,7 @@ function editItem(it, catId){
   const isNew = !it;
   it = it || { names: {}, descs: {}, category_id: catId, tag: null, sort: items.filter(i => i.category_id === catId).length, available: true, price_pickup: null, price_delivery: null };
   const lrow = (k, obj, ml) => LANGS.map(l => `<span class="lc">${l.toUpperCase()}</span>${ml ? `<textarea rows="2" data-${k}="${l}">${esc(obj?.[l] || "")}</textarea>` : `<input type="text" data-${k}="${l}" value="${esc(obj?.[l] || "")}">`}`).join("");
+  const chips = (k, map, sel) => Object.keys(map || {}).map(c => `<label><input type="checkbox" data-${k}="${c}" ${(sel || []).includes(c) ? "checked" : ""}><b>${c}</b> ${esc(map[c][0])}</label>`).join("");
   openDialog(`<h3>${isNew ? "Neues Gericht" : esc(it.names.de)}<button class="x" type="button" id="dX" aria-label="Schließen">×</button></h3>
     <div class="grid">
       <div class="g2">
@@ -530,6 +535,8 @@ function editItem(it, catId){
       </div>
       <div class="field"><span class="lbl">Name (DE ist Pflicht; leere Sprachen zeigen den deutschen Namen)</span><div class="lgrid">${lrow("n", it.names, false)}</div></div>
       <div class="field"><span class="lbl">Beschreibung</span><div class="lgrid">${lrow("d", it.descs, true)}</div></div>
+      <div class="field"><span class="lbl">Allergene</span><div class="chips">${chips("alg", window.IH_ALLERGENS, it.allergens)}</div></div>
+      <div class="field"><span class="lbl">Zusatzstoffe</span><div class="chips">${chips("zus", window.IH_ADDITIVES, it.additives)}</div></div>
       <div class="field"><label for="eSort">Position in der Kategorie</label><input id="eSort" type="number" min="0" step="1" value="${it.sort ?? 0}" style="max-width:120px"></div>
       <p class="err" id="eErr" hidden></p>
     </div>
@@ -546,9 +553,12 @@ function editItem(it, catId){
     $("dialog").querySelectorAll("[data-n]").forEach(i => { const v = i.value.trim(); if (v) names[i.dataset.n] = v; });
     $("dialog").querySelectorAll("[data-d]").forEach(i => { const v = i.value.trim(); if (v) descs[i.dataset.d] = v; });
     if (!names.de) return fail("Bitte mindestens den deutschen Namen eintragen.");
+    // nothing ticked and nothing stored before = still "keine Angabe" (null), not "enthält nichts"
+    const codes = (k, old) => { const v = [...$("dialog").querySelectorAll(`[data-${k}]:checked`)].map(i => i.dataset[k]); return v.length || Array.isArray(old) ? v : null; };
     const num = v => v === "" ? null : Math.round(parseFloat(v.replace(",", ".")) * 100) / 100;
     const row = { client_id: CID, category_id: $("eCat").value, tag: $("eTag").value || null, price_pickup: num($("ePP").value), price_delivery: num($("ePD").value),
-      names, descs: Object.keys(descs).length ? descs : null, sort: parseInt($("eSort").value || "0", 10) };
+      names, descs: Object.keys(descs).length ? descs : null,
+      allergens: codes("alg", it.allergens), additives: codes("zus", it.additives), sort: parseInt($("eSort").value || "0", 10) };
     const { error } = isNew ? await sb.from("menu_items").insert(row) : await sb.from("menu_items").update(row).eq("id", it.id);
     if (error) return fail(error.message);
     closeDialog(); IH.toast("Gespeichert"); await loadMenu(); renderMenuEditor();

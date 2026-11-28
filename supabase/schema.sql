@@ -21,6 +21,8 @@ create table public.menu_items (
   price_pickup numeric(6,2),
   price_delivery numeric(6,2),
   tag text check (tag in ('veg','house')),
+  allergens text[],                     -- LMIV-Kürzel, z. B. {A1,C,G}; null = keine Angabe
+  additives text[],                     -- Zusatzstoff-Nummern, z. B. {2,8}
   available boolean not null default true,
   updated_at timestamptz not null default now()
 );

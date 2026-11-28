@@ -85,6 +85,13 @@ section.group{padding-top:28px;scroll-margin-top:118px}
 .info h3{font-family:var(--label);font-weight:700;font-size:15px;text-transform:uppercase;letter-spacing:.12em;color:var(--kraft);margin:0 0 6px}
 .info p{margin:0}
 .note{color:var(--faint);font-size:13px;margin-top:28px}
+.alg{font-size:12.5px;color:var(--faint);margin-top:3px;letter-spacing:.02em}
+.alg b{font-weight:600;color:var(--muted)}
+.legend{margin-top:28px;border-top:1px solid var(--line);padding-top:18px;font-size:13px;color:var(--faint)}
+.legend h3{font-family:var(--label);font-weight:700;font-size:15px;text-transform:uppercase;letter-spacing:.12em;color:var(--kraft);margin:0 0 8px}
+.legend dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:0 0 10px}
+.legend dt{font-weight:700;color:var(--muted)}
+.legend dd{margin:0}
 .offline{background:var(--surface);border:1px solid #5a4a2a;color:var(--warn);border-radius:8px;padding:10px 12px;font-size:14px;margin-top:16px}
 footer{padding-block:20px 20px;font-size:13px;color:var(--faint)}
 
@@ -286,6 +293,7 @@ footer{padding-block:20px 20px;font-size:13px;color:var(--faint)}
 <script src="../shared/config.js"></script>
 <script src="../shared/ih.js"></script>
 <script src="../shared/menu-fallback.js"></script>
+<script src="../shared/allergens.js"></script>
 <script>
 const LANGS = ["de","en","it","tr","fr"];
 const LANG_NAMES = {de:"DE",en:"EN",it:"IT",tr:"TR",fr:"FR"};
@@ -317,6 +325,8 @@ const T = {
   add:     ["Hinzufügen","Add","Aggiungi","Ekle","Ajouter"],
   added:   ["Im Warenkorb","Added","Aggiunto","Sepete eklendi","Ajouté"],
   drinks:  ["Getränke","Drinks","Bevande","İçecekler","Boissons"],
+  algTitle:["Allergene und Zusatzstoffe","Allergens and additives","Allergeni e additivi","Alerjenler ve katkı maddeleri","Allergènes et additifs"],
+  algNone: ["Für Gerichte ohne Angabe fragen Sie bitte unser Personal.","For dishes without details please ask our staff.","Per i piatti senza indicazione chiedi al personale.","Bilgi verilmeyen yemekler için lütfen personelimize sorun.","Pour les plats sans indication, demandez à notre personnel."],
   allerg:  ["Eine Übersicht zu enthaltenen Allergenen und Zusatzstoffen stellen wir Ihnen gerne auf Nachfrage zur Verfügung.","Just ask us for a list of allergens and additives.","Su richiesta forniamo l'elenco di allergeni e additivi.","Alerjen ve katkı maddeleri listesini istediğinizde veriyoruz.","La liste des allergènes et additifs est disponible sur demande."],
   cart:    ["Warenkorb","Your order","Il tuo ordine","Sepet","Votre commande"],
   items:   ["Artikel","items","articoli","ürün","articles"],
@@ -459,12 +469,12 @@ async function loadMenu(){
     try{
       const [c, i] = await Promise.all([
         sb.from("categories").select("id,sort,names,is_drink").eq("client_id", CID).order("sort"),
-        sb.from("menu_items").select("id,category_id,sort,names,descs,price_pickup,price_delivery,tag,available").eq("client_id", CID).order("sort")
+        sb.from("menu_items").select("id,category_id,sort,names,descs,price_pickup,price_delivery,tag,available,allergens,additives").eq("client_id", CID).order("sort")
       ]);
       if (c.error || i.error) throw (c.error || i.error);
       cats = c.data.map(cat => ({id:cat.id, names:cat.names, is_drink:cat.is_drink,
         items: i.data.filter(x => x.category_id === cat.id).map(x => ({id:x.id, names:x.names, descs:x.descs,
-          pp: x.price_pickup == null ? null : +x.price_pickup, pd: x.price_delivery == null ? null : +x.price_delivery, tag:x.tag, available:x.available}))}));
+          pp: x.price_pickup == null ? null : +x.price_pickup, pd: x.price_delivery == null ? null : +x.price_delivery, tag:x.tag, available:x.available, alg:x.allergens, add:x.additives}))}));
       online = true;
       store.set("ih-menu-cache", JSON.stringify(cats));
       return;
@@ -478,6 +488,22 @@ async function loadMenu(){
 const allItems = () => cats.flatMap(c => c.items);
 const findItem = id => allItems().find(x => x.id === id);
 const priceOf = it => otype === "lieferung" ? (it.pd ?? it.pp) : it.pp;
+/* allergens / additives: codes on each dish, legend below the menu */
+const algLabel = (map, k) => map && map[k] ? (map[k][LANGS.indexOf(lang)] || map[k][0]) : k;
+const algLine = it => {
+  const a = Array.isArray(it.alg) ? it.alg : [], z = Array.isArray(it.add) ? it.add : [];
+  if (!a.length && !z.length) return "";
+  const t = [...a.map(k => algLabel(window.IH_ALLERGENS, k)), ...z.map(k => algLabel(window.IH_ADDITIVES, k))].join(", ");
+  return `<div class="alg" title="${esc(t)}"><b>${esc([...a, ...z].join(", "))}</b> · ${esc(t)}</div>`;
+};
+function algLegend(){
+  const used = (key, map) => Object.keys(map || {}).filter(k => allItems().some(it => Array.isArray(it[key]) && it[key].includes(k)));
+  const a = used("alg", window.IH_ALLERGENS), z = used("add", window.IH_ADDITIVES);
+  if (!a.length && !z.length) return `<p class="note">${esc(tr("allerg"))}</p>`;
+  const dl = (ks, map) => ks.length ? `<dl>${ks.map(k => `<dt>${esc(k)}</dt><dd>${esc(algLabel(map, k))}</dd>`).join("")}</dl>` : "";
+  const missing = allItems().some(it => !Array.isArray(it.alg) && !Array.isArray(it.add));
+  return `<div class="legend"><h3>${esc(tr("algTitle"))}</h3>${dl(a, window.IH_ALLERGENS)}${dl(z, window.IH_ADDITIVES)}${missing ? `<p>${esc(tr("algNone"))}</p>` : ""}</div>`;
+}
 const orderable = it => online && it.id && it.available && it.pp != null;
 
 /* ---------- render ---------- */
@@ -528,7 +554,7 @@ function renderMenu(animate){
       const btn = orderable(it)
         ? `<button type="button" class="add${n ? " inCart" : ""}" data-id="${it.id}" data-n="${n}" aria-label="${esc(tr("add"))}: ${esc(name)}">+</button>`
         : (online ? `<button type="button" class="add" disabled aria-hidden="true">+</button>` : "");
-      html += `<li class="item${it.available ? "" : " soldout"}"${rv}><div class="txt"><div class="line"><span class="name">${esc(name)}${tag}</span><span class="dots" aria-hidden="true"></span>${price}</div>${desc}${orig}</div>${btn}</li>`;
+      html += `<li class="item${it.available ? "" : " soldout"}"${rv}><div class="txt"><div class="line"><span class="name">${esc(name)}${tag}</span><span class="dots" aria-hidden="true"></span>${price}</div>${desc}${algLine(it)}${orig}</div>${btn}</li>`;
     }
     html += `</ul></section>`;
   }
@@ -537,7 +563,7 @@ function renderMenu(animate){
     ${hourGroups().length ? `<div><h3>${esc(tr("hours"))}</h3><p>${hourGroups().map(g => `${esc(g.label)}: ${esc(g.time)}`).join("<br>")}</p></div>` : ""}
     ${BR.phone ? `<div><h3>${esc(tr("orderAlt"))}</h3><p>${esc(tr("orderTx2"))}<br><strong style="font-family:var(--label);font-size:22px">${esc(BR.phone)}</strong></p></div>` : ""}
   </div>
-  <p class="note">${esc(tr("allerg"))}</p>`;
+  ${algLegend()}`;
   $("menu").innerHTML = html;
   if (animate) IH.reveal($("menu"));
   $("menu").querySelectorAll(".add[data-id]").forEach(b => b.onclick = () => addToCart(b.dataset.id, b));
